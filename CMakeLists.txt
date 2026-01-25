@@ -19,6 +19,7 @@ set(SOURCE_FILES
     src/sql_adapter.cpp
     src/console_ui.cpp
     src/complete_tests.cpp
+    src/llama_integration.cpp
     main.cpp
 )
 

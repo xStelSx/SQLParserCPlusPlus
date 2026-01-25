@@ -1,136 +1,119 @@
 ﻿#include "console_ui.h"
-#include "complete_tests.h"  // Добавлен include
 #include <iostream>
 #include <iomanip>
 #include <sstream>
 #include <limits>
 #include <fstream>
 #include <chrono>
+#include <regex>
+#include <algorithm>
+#include <cctype>
+#include <windows.h>
+#include <tlhelp32.h>
 
-ConsoleUI::ConsoleUI() : db(nullptr), sql_adapter(nullptr), interactive_mode(true) {}
+ConsoleUI::ConsoleUI() : db(nullptr), sql_adapter(nullptr),
+interactive_mode(true), llama_available(false) {
 
-static std::string trim(const std::string& str) {
-    size_t start = str.find_first_not_of(" \t\n\r");
-    if (start == std::string::npos) return "";
-
-    size_t end = str.find_last_not_of(" \t\n\r");
-    return str.substr(start, end - start + 1);
+    // Инициализируем Llama интеграцию (без теста)
+    initialize_llama();
 }
 
+void ConsoleUI::initialize_llama() {
+    try {
+        std::cout << "[SYSTEM] Initializing Llama NLP integration..." << std::endl;
+
+        // Создаем интеграцию
+        llama_integration = std::make_unique<LlamaIntegration>();
+
+        // Инициализируем БЕЗ теста соединения
+        if (llama_integration->initialize()) {
+            // Проверяем режим работы
+            if (llama_integration->is_ready() && !llama_integration->is_fallback_mode()) {
+                llama_available = true;
+                std::cout << "[SYSTEM]  NLP: NEURAL NETWORK READY" << std::endl;
+            }
+            else {
+                llama_available = true;  // Fallback все равно доступен
+                std::cout << "[SYSTEM]   NLP: FALLBACK MODE" << std::endl;
+            }
+        }
+        else {
+            std::cout << "[SYSTEM]  NLP: INITIALIZATION FAILED" << std::endl;
+            llama_available = false;
+        }
+    }
+    catch (const std::exception& e) {
+        std::cerr << "[SYSTEM]  Llama initialization error: " << e.what() << std::endl;
+        llama_available = false;
+    }
+}
 
 void ConsoleUI::run() {
     show_welcome();
 
     bool running = true;
+    std::string command;
 
     while (running) {
-        if (interactive_mode) {
-            show_menu();
-        }
+        show_menu();
 
-        std::string command;
-        if (interactive_mode) {
-            std::cout << "\n> ";
-        }
-
+        std::cout << "> ";
         if (!std::getline(std::cin, command)) {
-            break; // EOF или ошибка ввода
+            break;
         }
 
-        if (command.empty() && !interactive_mode) {
-            break; // Завершение скрипта
+        command = SQLAdapter::trim(command);
+
+        if (command.empty()) {
+            continue;
         }
 
-        if (command == "exit" || command == "quit") {
-            running = false;
-            std::cout << "Goodbye!" << std::endl;
-        }
-        else if (command == "help") {
-            show_help();
-        }
-        else if (command == "status") {
-            show_status();
-        }
-        else {
-            handle_command(command);
-        }
+        handle_command(command);
     }
-}
-
-void ConsoleUI::run_script(const std::string& script_file) {
-    interactive_mode = false;
-
-    std::ifstream file(script_file);
-    if (!file.is_open()) {
-        std::cerr << "Cannot open script file: " << script_file << std::endl;
-        return;
-    }
-
-    std::string line;
-    while (std::getline(file, line)) {
-        line = trim(line);
-        if (line.empty() || line[0] == '#') {
-            continue; // Пропускаем пустые строки и комментарии
-        }
-
-        std::cout << "\nExecuting: " << line << std::endl;
-        handle_command(line);
-    }
-
-    interactive_mode = true;
-}
-
-void ConsoleUI::show_welcome() {
-    //std::cout << "========================================\n";
-    //std::cout << "     LLP DATABASE MANAGEMENT SYSTEM     \n";
-    //std::cout << "     C++ Implementation v1.0           \n";
-    //std::cout << "========================================\n\n";
-
-    //std::cout << "Features:\n";
-    //std::cout << "  - O(1) insertion with paged file storage\n";
-    //std::cout << "  - O(n) selection with condition support\n";
-    //std::cout << "  - O(n*m) update operations\n";
-    //std::cout << "  - Index support for fast lookups\n";
-    //std::cout << "  - SQL-like query language\n";
-    //std::cout << "  - Cross-platform (Windows/*NIX)\n\n";
-
-    //std::cout << "Type 'help' for available commands\n";
-    //std::cout << "Type 'exit' to quit\n\n";
 }
 
 void ConsoleUI::show_menu() {
-    std::cout << "\n=== MAIN MENU ===\n";
-    std::cout << "1.  create_db    - Create new database\n";
-    std::cout << "2.  open_db      - Open existing database\n";
-    std::cout << "3.  sql          - Enter SQL mode\n";
-    std::cout << "4.  test         - Run performance tests\n";
-    /* std::cout << "5.  list         - List all tables\n";
-     std::cout << "6.  desc <table> - Show table information\n";
-     std::cout << "7.  info         - Show database information\n";
-     std::cout << "8.  compact      - Compact database (remove deleted rows)\n";
-     std::cout << "9.  run <file>   - Execute SQL script\n";
-     std::cout << "10. help         - Show help\n";
-     std::cout << "11. status       - Show current status\n";
-     std::cout << "12. exit         - Exit program\n";*/
-}
+    std::cout << "\n" << std::string(40, '=') << std::endl;
+    std::cout << "     LLP DATABASE SYSTEM" << std::endl;
+    std::cout << std::string(40, '=') << std::endl;
 
-void ConsoleUI::show_status() {
-    std::cout << "\n=== CURRENT STATUS ===\n";
     if (db) {
-        std::cout << "Database: " << current_db_path << "\n";
-        std::cout << "File size: " << db->get_file_size() << " bytes\n";
-        // TODO: Добавить информацию о таблицах
+        std::cout << "Database: " << current_db_path << std::endl;
     }
     else {
-        std::cout << "No database opened\n";
+        std::cout << "No database opened" << std::endl;
     }
+
+    if (llama_integration) {
+        if (llama_integration->is_fallback_mode()) {
+            std::cout << "NLP:    FALLBACK MODE" << std::endl;
+        }
+        else if (llama_integration->is_ready()) {
+            std::cout << "NLP:   NEURAL NETWORK" << std::endl;
+        }
+        else {
+            std::cout << "NLP:   NOT AVAILABLE" << std::endl;
+        }
+    }
+
+    std::cout << std::string(40, '-') << std::endl;
+    std::cout << "1. create_db  - Create new database" << std::endl;
+    std::cout << "2. open_db    - Open existing database" << std::endl;
+    std::cout << "3. sql        - SQL command mode" << std::endl;
+    std::cout << "4. test       - Run performance tests" << std::endl;
+    std::cout << "5. nlp        - Natural Language mode" << std::endl;
+    //std::cout << "6. status     - Show system status" << std::endl;
+    //std::cout << "7. benchmark  - Benchmark NLP" << std::endl;
+    std::cout << "0. exit       - Exit program" << std::endl;
+    std::cout << std::string(40, '=') << std::endl;
 }
 
 void ConsoleUI::handle_command(const std::string& command) {
     std::vector<std::string> tokens = SQLAdapter::split(command, ' ');
     if (tokens.empty()) return;
 
-    std::string cmd = tokens[0];
+    std::string cmd = SQLAdapter::trim(tokens[0]);
+    std::transform(cmd.begin(), cmd.end(), cmd.begin(), ::tolower);
 
     if (cmd == "1" || cmd == "create_db") {
         create_database();
@@ -144,115 +127,46 @@ void ConsoleUI::handle_command(const std::string& command) {
     else if (cmd == "4" || cmd == "test") {
         run_test_mode();
     }
-    else if (cmd == "5" || cmd == "full_test") {
-        run_complete_tests();  // Теперь будет работать
-        // list_tables();
+    else if (cmd == "5" || cmd == "nlp") {
+        run_nlp_mode();
     }
-    else if (cmd == "6" || cmd == "desc") {
-        if (tokens.size() > 1) {
-            // Прямой вызов DESCRIBE через SQL
-            std::string sql = "DESCRIBE " + tokens[1];
-            sql_adapter->execute(sql);
-        }
-        else {
-            show_table_info();
-        }
-    }
-    else if (cmd == "7" || cmd == "info") {
-        show_database_info();
-    }
-    else if (cmd == "8" || cmd == "compact") {
-        compact_database();
-    }
-    else if (cmd == "9" || cmd == "run") {
-        if (tokens.size() > 1) {
-            run_batch_mode(tokens[1]);
-        }
-        else {
-            std::cout << "Usage: run <filename>\n";
-        }
-    }
-    else if (cmd == "status") {
+    else if (cmd == "6" || cmd == "status") {
         show_status();
+    }
+    else if (cmd == "7" || cmd == "benchmark") {
+        if (llama_integration) {
+            llama_integration->benchmark_test(2);
+        }
+        else {
+            std::cout << "NLP not initialized" << std::endl;
+        }
+    }
+    else if (cmd == "0" || cmd == "exit" || cmd == "quit" || cmd == "\\q") {
+        std::cout << "Goodbye!" << std::endl;
+        exit(0);
     }
     else if (cmd == "help") {
         show_help();
     }
-    else if (cmd.find("create") == 0 || cmd.find("insert") == 0 ||
-        cmd.find("select") == 0 || cmd.find("update") == 0 ||
-        cmd.find("delete") == 0 || cmd.find("drop") == 0 ||
-        cmd.find("show") == 0 || cmd.find("describe") == 0 ||
-        cmd.find("desc") == 0) {
-        // Это SQL команда - выполняем напрямую
-        if (sql_adapter) {
+    else {
+        // Если команда похожа на SQL или NLP, пробуем выполнить
+        if (db && sql_adapter) {
             sql_adapter->execute(command);
         }
         else {
-            std::cout << "No database opened. Please create or open a database first.\n";
+            std::cout << "No database opened. Please create or open a database first." << std::endl;
         }
-    }
-    else {
-        std::cout << "Unknown command. Type 'help' for available commands.\n";
-    }
-}
-
-void ConsoleUI::create_database() {
-    std::cout << "Enter database name (without extension): ";
-    std::string name;
-    std::getline(std::cin, name);
-
-    if (name.empty()) {
-        std::cout << "Database name cannot be empty.\n";
-        return;
-    }
-
-    current_db_path = name + ".db";
-    try {
-        db = std::make_shared<Database>(current_db_path, true);
-        sql_adapter = std::make_unique<SQLAdapter>(*db);
-
-        std::cout << "Database '" << current_db_path << "' created successfully.\n";
-    }
-    catch (const std::exception& e) {
-        std::cerr << "Error creating database: " << e.what() << std::endl;
-        db.reset();
-        sql_adapter.reset();
-    }
-}
-
-void ConsoleUI::open_database() {
-    std::cout << "Enter database filename: ";
-    std::string filename;
-    std::getline(std::cin, filename);
-
-    if (filename.empty()) {
-        std::cout << "Filename cannot be empty.\n";
-        return;
-    }
-
-    try {
-        current_db_path = filename;
-        db = std::make_shared<Database>(current_db_path, false);
-        sql_adapter = std::make_unique<SQLAdapter>(*db);
-
-        std::cout << "Database '" << current_db_path << "' opened successfully.\n";
-        std::cout << "File size: " << db->get_file_size() << " bytes\n";
-    }
-    catch (const std::exception& e) {
-        std::cerr << "Error opening database: " << e.what() << std::endl;
-        db.reset();
-        sql_adapter.reset();
     }
 }
 
 void ConsoleUI::run_sql_mode() {
     if (!db) {
-        std::cout << "No database opened. Please create or open a database first.\n";
+        std::cout << "No database opened. Please create or open a database first." << std::endl;
         return;
     }
 
-    std::cout << "\n=== SQL MODE === (type 'exit' or 'back' to return to menu)\n";
-    std::cout << "Enter SQL commands (CREATE TABLE, INSERT, SELECT, UPDATE, DELETE, etc.)\n\n";
+    std::cout << "\n=== SQL MODE (type 'exit' or '\\q' to return) ===" << std::endl;
+    std::cout << "Enter SQL commands or type 'help' for SQL help" << std::endl;
 
     std::string sql;
     while (true) {
@@ -262,7 +176,7 @@ void ConsoleUI::run_sql_mode() {
         sql = SQLAdapter::trim(sql);
         if (sql.empty()) continue;
 
-        if (sql == "back" || sql == "exit" || sql == "quit") {
+        if (sql == "exit" || sql == "\\q" || sql == "quit") {
             break;
         }
 
@@ -274,84 +188,294 @@ void ConsoleUI::run_sql_mode() {
             std::cout << "  UPDATE table SET col1=val1 WHERE condition\n";
             std::cout << "  DELETE FROM table WHERE condition\n";
             std::cout << "  DROP TABLE name\n";
-            std::cout << "  CREATE INDEX ON table(column)\n";
             std::cout << "  SHOW TABLES\n";
             std::cout << "  DESCRIBE table\n";
             continue;
         }
 
-        auto start = std::chrono::high_resolution_clock::now();
-        sql_adapter->execute(sql);
-        auto end = std::chrono::high_resolution_clock::now();
-
-        auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
-        std::cout << "Execution time: " << duration.count() << " μs\n";
+        try {
+            auto start = std::chrono::high_resolution_clock::now();
+            sql_adapter->execute(sql);
+            auto end = std::chrono::high_resolution_clock::now();
+            auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+            std::cout << "Time: " << duration.count() << " μs\n";
+        }
+        catch (const std::exception& e) {
+            std::cerr << "Error: " << e.what() << std::endl;
+        }
     }
 }
 
-void ConsoleUI::run_complete_tests() {
-    std::cout << "\nЗапуск полного комплекса тестов...\n";
-    std::cout << "Это займет некоторое время (1-5 минут)\n";
-    std::cout << "Результаты будут сохранены в папке test_results/\n\n";
+void ConsoleUI::run_nlp_mode() {
+    if (!db) {
+        std::cout << " No database opened. Please create or open a database first." << std::endl;
+        return;
+    }
 
-    ::run_complete_tests();  // Теперь функция доступна
+    if (!llama_integration) {
+        std::cout << " NLP is not initialized." << std::endl;
+        return;
+    }
+    std::string command_line =
+        "cd /d C:\\Users\\serge\\Desktop\\Proglang1Proj\\ProgLangProj1\\llama\\llama.cpp\\build\\bin\\Release && llama-cli.exe -m ..\\..\\..\\models\\tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --ctx-size 4096 --temp 0.1\"";
 
-    std::cout << "\nДля построения графиков запустите: python plot_performance.py\n";
+    system(command_line.c_str());
+    std::cout << "\n=== NATURAL LANGUAGE MODE (type 'exit' or '\\q' to return) ===" << std::endl;
+
+    if (llama_integration->is_fallback_mode()) {
+        std::cout << "  Running in FALLBACK MODE (simple pattern matching)" << std::endl;
+        std::cout << "Examples: 'show comments', 'find users', 'count news'" << std::endl;
+    }
+    else {
+        std::cout << " Running with NEURAL NETWORK" << std::endl;
+        std::cout << "Examples: 'Show all users', 'Find products under $100'" << std::endl;
+        std::cout << "          'How many orders?', 'Add new user John age 25'" << std::endl;
+    }
+
+    std::string query;
+    while (true) {
+        std::cout << "\nNLP> ";
+        std::getline(std::cin, query);
+
+        query = SQLAdapter::trim(query);
+        if (query.empty()) continue;
+
+        if (query == "exit" || query == "\\q" || query == "quit") {
+            break;
+        }
+
+        if (query == "help") {
+            std::cout << "\nExamples:" << std::endl;
+            if (llama_integration->is_fallback_mode()) {
+                std::cout << "  - 'show all comments'" << std::endl;
+                std::cout << "  - 'find users from London'" << std::endl;
+                std::cout << "  - 'count news'" << std::endl;
+                std::cout << "  - 'news where id 2'" << std::endl;
+            }
+            else {
+                std::cout << "  - 'Show all users from London'" << std::endl;
+                std::cout << "  - 'Find products under 100 dollars'" << std::endl;
+                std::cout << "  - 'How many orders yesterday?'" << std::endl;
+                std::cout << "  - 'Add new user Anna age 28 email anna@mail.com'" << std::endl;
+            }
+            continue;
+        }
+
+        // Обработка NLP запроса
+        auto start_time = std::chrono::high_resolution_clock::now();
+
+        std::string sql_query = process_natural_language(query);
+
+        auto conversion_time = std::chrono::high_resolution_clock::now();
+        auto conversion_duration = std::chrono::duration_cast<std::chrono::milliseconds>(conversion_time - start_time);
+
+        if (!sql_query.empty()) {
+            std::cout << "\n[Generated SQL]: " << sql_query << std::endl;
+            std::cout << "[Conversion time]: " << conversion_duration.count() << " ms" << std::endl;
+
+            std::cout << "\nExecuting SQL..." << std::endl;
+
+            try {
+                sql_adapter->execute(sql_query);
+            }
+            catch (const std::exception& e) {
+                std::cerr << "SQL error: " << e.what() << std::endl;
+                std::cout << "Try rephrasing your query." << std::endl;
+            }
+        }
+        else {
+            std::cout << " Could not generate SQL. Try using simpler language." << std::endl;
+        }
+    }
+}
+
+std::string ConsoleUI::process_natural_language(const std::string& query) {
+    if (!llama_integration) {
+        return "";
+    }
+
+    return llama_integration->natural_language_to_sql(query);
 }
 
 void ConsoleUI::run_test_mode() {
     if (!db) {
-        std::cout << "No database opened. Using test databases...\n";
+        std::cout << "No database opened. Using test databases..." << std::endl;
     }
 
-    std::cout << "\n=== PERFORMANCE TESTS ===\n";
-    std::cout << "These tests demonstrate the O(1), O(n), and O(n*m) complexities\n\n";
+    std::cout << "\n=== PERFORMANCE TESTS ===" << std::endl;
 
-    // Запускаем существующие тесты
     try {
         test_O1_insertion();
         std::cout << "\n";
-
         test_On_selection();
         std::cout << "\n";
-
         test_Onm_update();
-        std::cout << "\n";
-
-        test_O1_memory();
-        std::cout << "\n";
-
-        test_file_size_growth();
     }
     catch (const std::exception& e) {
         std::cerr << "Test error: " << e.what() << std::endl;
     }
 
-    std::cout << "\nAll tests completed.\n";
+    std::cout << "\nTests completed.\n";
 }
 
 void ConsoleUI::run_batch_mode(const std::string& filename) {
     if (!db) {
-        std::cout << "No database opened. Please create or open a database first.\n";
+        std::cout << "No database opened. Please create or open a database first." << std::endl;
         return;
     }
 
-    run_script(filename);
+    std::ifstream file(filename);
+    if (!file.is_open()) {
+        std::cerr << "Cannot open script file: " << filename << std::endl;
+        return;
+    }
+
+    std::string line;
+    while (std::getline(file, line)) {
+        line = SQLAdapter::trim(line);
+        if (line.empty() || line[0] == '#') {
+            continue;
+        }
+
+        std::cout << "\nExecuting: " << line << std::endl;
+        handle_command(line);
+    }
+}
+
+void ConsoleUI::show_welcome() {
+    std::cout << "\n" << std::string(50, '=') << std::endl;
+    std::cout << "    LLP DATABASE MANAGEMENT SYSTEM" << std::endl;
+    std::cout << "       with AI-Powered NLP" << std::endl;
+    std::cout << std::string(50, '=') << std::endl;
+
+    std::cout << "\nFeatures:" << std::endl;
+    std::cout << "  • SQL database engine" << std::endl;
+    std::cout << "  • Natural Language to SQL" << std::endl;
+    std::cout << "  • High performance storage" << std::endl;
+
+    if (llama_integration) {
+        if (llama_integration->is_ready() && !llama_integration->is_fallback_mode()) {
+            std::cout << "\n NLP: ENABLED (Neural Network)" << std::endl;
+        }
+        else if (llama_integration->is_fallback_mode()) {
+            std::cout << "\n  NLP: FALLBACK MODE (Pattern Matching)" << std::endl;
+        }
+        else {
+            std::cout << "\n NLP: DISABLED" << std::endl;
+        }
+    }
+    else {
+        std::cout << "\n NLP: NOT INITIALIZED" << std::endl;
+    }
+
+    std::cout << "\nType 'help' for commands" << std::endl;
+    std::cout << "Type 'exit' or '\\q' to quit" << std::endl;
+    std::cout << std::string(50, '=') << std::endl;
+}
+
+void ConsoleUI::show_status() {
+    std::cout << "\n=== SYSTEM STATUS ===" << std::endl;
+
+    if (db) {
+        std::cout << "Database: " << current_db_path << std::endl;
+        std::cout << "Size: " << db->get_file_size() << " bytes" << std::endl;
+    }
+    else {
+        std::cout << "No database opened" << std::endl;
+    }
+
+    if (llama_integration) {
+        std::cout << llama_integration->get_status() << std::endl;
+    }
+    else {
+        std::cout << "NLP: NOT INITIALIZED" << std::endl;
+    }
+}
+
+void ConsoleUI::show_help() {
+    std::cout << "\n=== HELP ===" << std::endl;
+    std::cout << "Commands:" << std::endl;
+    std::cout << "  1. create_db  - Create new database" << std::endl;
+    std::cout << "  2. open_db    - Open existing database" << std::endl;
+    std::cout << "  3. sql        - Enter SQL mode" << std::endl;
+    std::cout << "  4. test       - Run performance tests" << std::endl;
+    std::cout << "  5. nlp        - Natural Language mode" << std::endl;
+    //std::cout << "  6. status     - Show system status" << std::endl;
+    //std::cout << "  7. benchmark  - Benchmark NLP performance" << std::endl;
+    std::cout << "  0. exit       - Exit program" << std::endl;
+
+    std::cout << "\nSQL Examples:" << std::endl;
+    std::cout << "  CREATE TABLE users (id INT, name VARCHAR(50))" << std::endl;
+    std::cout << "  INSERT INTO users VALUES (1, 'John')" << std::endl;
+    std::cout << "  SELECT * FROM users" << std::endl;
+
+    std::cout << "\nNLP Examples:" << std::endl;
+    std::cout << "  Show all users" << std::endl;
+    std::cout << "  Find products under $100" << std::endl;
+    std::cout << "  Add new user John age 25" << std::endl;
+}
+
+void ConsoleUI::create_database() {
+    std::cout << "Enter database name: ";
+    std::string name;
+    std::getline(std::cin, name);
+
+    if (name.empty()) {
+        std::cout << "Database name cannot be empty." << std::endl;
+        return;
+    }
+
+    current_db_path = name + ".db";
+    try {
+        db = std::make_shared<Database>(current_db_path, true);
+        sql_adapter = std::make_unique<SQLAdapter>(*db);
+
+        std::cout << " Database '" << current_db_path << "' created." << std::endl;
+    }
+    catch (const std::exception& e) {
+        std::cerr << "Error: " << e.what() << std::endl;
+        db.reset();
+        sql_adapter.reset();
+    }
+}
+
+void ConsoleUI::open_database() {
+    std::cout << "Enter database filename: ";
+    std::string filename;
+    std::getline(std::cin, filename);
+
+    if (filename.empty()) {
+        std::cout << "Filename cannot be empty." << std::endl;
+        return;
+    }
+
+    try {
+        current_db_path = filename;
+        db = std::make_shared<Database>(current_db_path, false);
+        sql_adapter = std::make_unique<SQLAdapter>(*db);
+
+        std::cout << " Database '" << current_db_path << "' opened." << std::endl;
+        std::cout << "Size: " << db->get_file_size() << " bytes" << std::endl;
+    }
+    catch (const std::exception& e) {
+        std::cerr << "Error: " << e.what() << std::endl;
+        db.reset();
+        sql_adapter.reset();
+    }
 }
 
 void ConsoleUI::list_tables() {
     if (!db) {
-        std::cout << "No database opened.\n";
+        std::cout << "No database opened." << std::endl;
         return;
     }
 
-    // Вместо этого выполняем SQL команду
     sql_adapter->execute("SHOW TABLES");
 }
 
 void ConsoleUI::show_table_info() {
     if (!db) {
-        std::cout << "No database opened.\n";
+        std::cout << "No database opened." << std::endl;
         return;
     }
 
@@ -360,62 +484,4 @@ void ConsoleUI::show_table_info() {
     std::getline(std::cin, table_name);
 
     sql_adapter->execute("DESCRIBE " + table_name);
-}
-
-void ConsoleUI::show_database_info() {
-    if (!db) {
-        std::cout << "No database opened.\n";
-        return;
-    }
-
-    std::cout << "\n=== DATABASE INFORMATION ===\n";
-    std::cout << "File: " << current_db_path << "\n";
-    std::cout << "Size: " << db->get_file_size() << " bytes\n";
-    std::cout << "Pages: " << (db->get_file_size() + PAGE_SIZE - 1) / PAGE_SIZE << "\n";
-    // TODO: Добавить больше информации
-}
-
-void ConsoleUI::compact_database() {
-    if (!db) {
-        std::cout << "No database opened.\n";
-        return;
-    }
-
-    std::cout << "Compaction not fully implemented yet.\n";
-    // TODO: Реализовать компактификацию
-}
-
-void ConsoleUI::show_help() {
-    std::cout << "\n=== HELP ===\n";
-    std::cout << "Available commands:\n";
-    std::cout << "  Menu commands:\n";
-    std::cout << "    create_db    - Create a new database\n";
-    std::cout << "    open_db      - Open an existing database\n";
-    std::cout << "    sql          - Enter SQL command mode\n";
-    std::cout << "    test         - Run performance tests\n";
-    std::cout << "    list         - List all tables\n";
-    std::cout << "    desc <table> - Show table structure\n";
-    std::cout << "    info         - Show database information\n";
-    std::cout << "    compact      - Compact database\n";
-    std::cout << "    run <file>   - Execute SQL script\n";
-    std::cout << "    status       - Show current status\n";
-    std::cout << "    help         - Show this help\n";
-    std::cout << "    exit         - Exit program\n\n";
-
-    std::cout << "  Direct SQL commands (can be used from main menu):\n";
-    std::cout << "    CREATE TABLE ...\n";
-    std::cout << "    INSERT INTO ...\n";
-    std::cout << "    SELECT ...\n";
-    std::cout << "    UPDATE ...\n";
-    std::cout << "    DELETE ...\n";
-    std::cout << "    DROP TABLE ...\n";
-    std::cout << "    CREATE INDEX ...\n";
-    std::cout << "    SHOW TABLES\n";
-    std::cout << "    DESCRIBE ...\n\n";
-
-    std::cout << "Examples:\n";
-    std::cout << "  CREATE TABLE users (id INTEGER, name VARCHAR(50), age INTEGER)\n";
-    std::cout << "  INSERT INTO users (id, name, age) VALUES (1, 'John', 25)\n";
-    std::cout << "  SELECT * FROM users WHERE age > 20\n";
-    std::cout << "  CREATE INDEX ON users(id)\n";
 }
